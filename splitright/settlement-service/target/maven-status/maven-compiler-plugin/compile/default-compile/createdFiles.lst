@@ -1,0 +1,4 @@
+com\splitright\settlementservice\kafka\ExpenseEventListener.class
+com\splitright\settlementservice\SettlementServiceApplication.class
+com\splitright\settlementservice\exception\GlobalExceptionHandler.class
+com\splitright\settlementservice\kafka\KafkaConsumerConfig.class
