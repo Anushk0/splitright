@@ -10,7 +10,7 @@ spring:
       globalcors:
         cors-configurations:
           '[/**]':
-            allowedOrigins: "*"
+            allowedOrigins: "http://localhost:3000"
             allowedMethods:
               - GET
               - POST
@@ -18,6 +18,7 @@ spring:
               - DELETE
               - OPTIONS
             allowedHeaders: "*"
+            allowCredentials: true
       discovery:
         locator:
           enabled: false
@@ -26,20 +27,29 @@ spring:
           uri: lb://user-service
           predicates:
             - Path=/api/auth/**
+
         - id: user-service-users
           uri: lb://user-service
           predicates:
             - Path=/api/users/**
+
         - id: user-service-groups
           uri: lb://user-service
           predicates:
             - Path=/api/groups/**
+
+        - id: expense-service-ws
+          uri: lb:ws://expense-service
+          predicates:
+            - Path=/ws/**
+
         - id: expense-service
-          uri: http://localhost:8082
+          uri: lb://expense-service
           predicates:
             - Path=/api/expenses/**
+
         - id: settlement-service
-          uri: http://localhost:8083
+          uri: lb://settlement-service
           predicates:
             - Path=/api/settlements/**
 

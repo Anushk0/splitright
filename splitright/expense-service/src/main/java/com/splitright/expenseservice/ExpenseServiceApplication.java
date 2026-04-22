@@ -6,7 +6,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 
 @SpringBootApplication
 @EnableFeignClients
-public class ExpenseServiceApplication {
+public class    ExpenseServiceApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(ExpenseServiceApplication.class, args);

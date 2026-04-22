@@ -36,6 +36,7 @@ public class SettlementController {
         return ResponseEntity.ok(settlementService.listUserBalances(userId));
     }
 
+
     @PutMapping("/{id}/pay")
     public ResponseEntity<SettlementResponse> markPaid(@PathVariable Long id) {
         return ResponseEntity.ok(settlementService.markPaid(id));

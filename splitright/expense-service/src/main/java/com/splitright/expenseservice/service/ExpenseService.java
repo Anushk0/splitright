@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 @Service
 public class ExpenseService {
@@ -29,14 +30,17 @@ public class ExpenseService {
     private final ExpenseRepository expenseRepository;
     private final ExpenseEventProducer expenseEventProducer;
     private final UserGroupClient userGroupClient;
+    private final SimpMessagingTemplate messagingTemplate;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
             ExpenseEventProducer expenseEventProducer,
-            UserGroupClient userGroupClient) {
+            UserGroupClient userGroupClient,
+            SimpMessagingTemplate messagingTemplate) {
         this.expenseRepository = expenseRepository;
         this.expenseEventProducer = expenseEventProducer;
         this.userGroupClient = userGroupClient;
+        this.messagingTemplate = messagingTemplate;
     }
 
     @Transactional
@@ -77,6 +81,9 @@ public class ExpenseService {
                 persisted.getAmount(),
                 new ArrayList<>(memberIds));
         expenseEventProducer.publish(event);
+
+        // Broadcast real-time refresh signal
+        messagingTemplate.convertAndSend("/topic/group/" + persisted.getGroupId(), "REFRESH");
 
         return persisted;
     }

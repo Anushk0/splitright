@@ -38,7 +38,7 @@ public class ExpenseRecord {
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "expense_record_members", joinColumns = @JoinColumn(name = "expense_record_id"))
     @Column(name = "member_id")
-    private List<Long> memberIds;
+    private List<Long> memberIds = new ArrayList<>();
 
     public ExpenseRecord() {}
 
@@ -48,7 +48,7 @@ public class ExpenseRecord {
         this.groupId = groupId;
         this.paidBy = paidBy;
         this.amount = amount;
-        this.memberIds = memberIds;
+        this.memberIds = memberIds != null ? new ArrayList<>(memberIds) : new ArrayList<>();
     }
 
     public Long getId() { return id; }
@@ -67,5 +67,7 @@ public class ExpenseRecord {
     public void setAmount(BigDecimal amount) { this.amount = amount; }
 
     public List<Long> getMemberIds() { return memberIds; }
-    public void setMemberIds(List<Long> memberIds) { this.memberIds = memberIds; }
+    public void setMemberIds(List<Long> memberIds) { 
+        this.memberIds = memberIds != null ? new ArrayList<>(memberIds) : new ArrayList<>(); 
+    }
 }

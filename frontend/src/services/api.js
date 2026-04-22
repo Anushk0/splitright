@@ -9,8 +9,15 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('splitright_token');
-    if (token) {
+    
+    // Explicitly check for validity to prevent "Bearer null" or "Bearer undefined"
+    if (token && token !== 'null' && token !== 'undefined') {
       config.headers['Authorization'] = `Bearer ${token}`;
+    } else {
+      // Optional: Clear malformed token from storage
+      if (token === 'null' || token === 'undefined') {
+        localStorage.removeItem('splitright_token');
+      }
     }
     return config;
   },
@@ -20,6 +27,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    // If we get a 401, it means our token is expired or invalid
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('splitright_token');
       localStorage.removeItem('splitright_user');
@@ -55,6 +63,9 @@ export const addExpense = (groupId, paidBy, amount, description, memberIds) =>
 
 export const getGroupExpenses = (groupId) => 
   api.get(`/expenses/group/${groupId}`);
+
+export const deleteExpense = (expenseId) =>
+  api.delete(`/expenses/${expenseId}`);
 
 // Settlement endpoints
 export const getGroupSettlements = (groupId) => 

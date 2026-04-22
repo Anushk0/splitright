@@ -5,17 +5,19 @@ const GroupCard = ({ group }) => {
   const navigate = useNavigate();
 
   return (
-    <div className="card">
-      <h3>{group.name}</h3>
-      <p className="text-muted mb-4">
-        {group.members ? group.members.length : 0} Members
+    <div className="card card-hover" onClick={() => navigate(`/groups/${group.id}`)}>
+      <h3 className="item-title" style={{ marginBottom: '4px' }}>{group.name}</h3>
+      <p className="text-muted" style={{ fontSize: '13px', marginBottom: '20px' }}>
+        {group.members ? group.members.length : 0} members
       </p>
       <button 
-        className="btn btn-primary w-full" 
-        style={{ width: '100%' }}
-        onClick={() => navigate(`/groups/${group.id}`)}
+        className="btn btn-ghost w-full" 
+        onClick={(e) => {
+          e.stopPropagation();
+          navigate(`/groups/${group.id}`);
+        }}
       >
-        View
+        View Group
       </button>
     </div>
   );

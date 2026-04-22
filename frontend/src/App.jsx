@@ -5,7 +5,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import GroupDetailPage from './pages/GroupDetailPage';
-import './index.css';
+import './styles.css';
 
 const ProtectedRoute = ({ children }) => {
   const token = localStorage.getItem('splitright_token');
@@ -25,14 +25,16 @@ const App = () => (
       position="top-right"
       toastOptions={{
         style: {
-          background: '#1a1d27',
-          color: '#f1f5f9',
-          border: '1px solid rgba(255,255,255,0.08)',
+          background: '#ffffff',
+          color: '#2C3E50',
+          border: '1px solid #E8E8E8',
           borderRadius: '12px',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
           fontSize: '0.9rem',
+          fontWeight: '500'
         },
-        success: { iconTheme: { primary: '#10b981', secondary: '#1a1d27' } },
-        error:   { iconTheme: { primary: '#ef4444', secondary: '#1a1d27' } },
+        success: { iconTheme: { primary: '#1DB954', secondary: '#ffffff' } },
+        error:   { iconTheme: { primary: '#E74C3C', secondary: '#ffffff' } },
       }}
     />
     <Routes>

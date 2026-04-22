@@ -5,7 +5,7 @@ spring:
   application:
     name: user-service
   datasource:
-    url: jdbc:mysql://localhost:3306/splitright_users
+    url: jdbc:mysql://localhost:3309/splitright_users
     username: root
     password: root
     driver-class-name: com.mysql.cj.jdbc.Driver

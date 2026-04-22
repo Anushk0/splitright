@@ -22,8 +22,8 @@ const LoginPage = () => {
 
     try {
       const response = await loginUser(email, password);
-      // The API returns the plain JWT token directly
-      const token = response.data;
+      // The API returns a JSON object with the JWT token
+      const token = response.data.token;
       
       // Store token
       localStorage.setItem('splitright_token', token);

@@ -1,70 +1,71 @@
 import React, { useState } from 'react';
+import { toast } from 'react-hot-toast';
 import { markSettlementPaid } from '../services/api';
+import ConfirmDialog from './ConfirmDialog';
 
 const SettlementCard = ({ settlement, membersMap, onSettled }) => {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
-  const fromName = membersMap[settlement.fromUser] ? membersMap[settlement.fromUser].name : 'Unknown';
-  const toName = membersMap[settlement.toUser] ? membersMap[settlement.toUser].name : 'Unknown';
+  const fromName = membersMap[settlement.fromUser]?.name || 'Unknown';
+  const toName = membersMap[settlement.toUser]?.name || 'Unknown';
 
   const handleSettle = async () => {
     setLoading(true);
-    setError('');
     try {
       await markSettlementPaid(settlement.id);
-      onSettled(settlement.id);
+      toast.success('Payment marked as paid! 🎉');
+      if (onSettled) onSettled(settlement.id);
     } catch (err) {
-      setError('Failed to mark as paid');
+      toast.error('Failed to mark payment');
     } finally {
       setLoading(false);
+      setIsConfirmOpen(false);
     }
   };
 
   const isPaid = settlement.status !== 'PENDING';
 
   return (
-    <div 
-      className="card mb-4 flex justify-between items-center"
-      style={isPaid ? { opacity: 0.7, borderLeft: '4px solid var(--primary)' } : {}}
-    >
-      <div>
-        <p style={{ fontSize: '1.1rem' }}>
-          <strong>{fromName}</strong> {isPaid ? 'paid' : 'owes'} <strong>{toName}</strong> 
-          <span style={{ 
-            color: isPaid ? 'var(--primary)' : 'var(--danger)', 
-            fontWeight: 'bold', 
-            marginLeft: '8px',
-            textDecoration: isPaid ? 'line-through' : 'none'
-          }}>
+    <>
+      <div className={`card item-card flex justify-between items-center ${isPaid ? 'paid-settlement' : ''}`} style={isPaid ? { opacity: 0.7 } : {}}>
+        <div>
+          <div className="item-title">
+            <strong>{fromName}</strong> owes <strong>{toName}</strong>
+          </div>
+          <div className={`item-amount mt-1 ${isPaid ? '' : 'text-danger'}`} style={{ fontWeight: 700 }}>
             ₹{Number(settlement.amount || 0).toFixed(2)}
-          </span>
-        </p>
-        {error && <p className="text-danger">{error}</p>}
+          </div>
+        </div>
+
+        <div>
+          {isPaid ? (
+            <span className="btn btn-sm" style={{ backgroundColor: '#f1f1f1', color: 'var(--success)', border: 'none', cursor: 'default' }}>
+              ✓ Paid
+            </span>
+          ) : (
+            <button 
+              className="btn btn-primary btn-sm" 
+              onClick={() => setIsConfirmOpen(true)}
+              disabled={loading}
+            >
+              {loading ? '...' : 'Mark as Paid'}
+            </button>
+          )}
+        </div>
       </div>
-      <div>
-        {isPaid ? (
-          <span style={{ 
-            background: 'var(--primary)', 
-            color: '#fff', 
-            padding: '6px 16px', 
-            borderRadius: '20px', 
-            fontSize: '0.85rem', 
-            fontWeight: '600' 
-          }}>
-            Paid ✓
-          </span>
-        ) : (
-          <button 
-            className="btn btn-primary" 
-            onClick={handleSettle}
-            disabled={loading}
-          >
-            {loading ? 'Processing...' : 'Mark as Paid'}
-          </button>
-        )}
-      </div>
-    </div>
+
+      {!isPaid && (
+        <ConfirmDialog 
+          isOpen={isConfirmOpen}
+          title="Confirm Payment"
+          message={`Are you sure you want to mark ₹${Number(settlement.amount).toFixed(2)} from ${fromName} to ${toName} as fully paid?`}
+          onConfirm={handleSettle}
+          onCancel={() => setIsConfirmOpen(false)}
+          confirmText="Yes, Confirm"
+        />
+      )}
+    </>
   );
 };
 

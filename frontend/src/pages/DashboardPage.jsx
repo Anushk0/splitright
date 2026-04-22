@@ -14,7 +14,6 @@ const DashboardPage = () => {
   const user = userStr ? JSON.parse(userStr) : { id: 1 };
 
   useEffect(() => {
-    // Load groups from localStorage
     const savedGroups = localStorage.getItem('splitright_groups');
     if (savedGroups) {
       setGroups(JSON.parse(savedGroups));
@@ -39,7 +38,6 @@ const DashboardPage = () => {
       setNewGroupName('');
       setShowCreateForm(false);
     } catch (err) {
-      console.error(err);
       setError('Failed to create group');
     } finally {
       setLoading(false);
@@ -47,11 +45,11 @@ const DashboardPage = () => {
   };
 
   return (
-    <>
+    <div className="page-wrapper">
       <Navbar />
       <div className="container">
         <div className="flex justify-between items-center mb-4">
-          <h2>My Groups</h2>
+          <h2>Your Groups</h2>
           <button 
             className="btn btn-primary"
             onClick={() => setShowCreateForm(!showCreateForm)}
@@ -61,16 +59,16 @@ const DashboardPage = () => {
         </div>
 
         {showCreateForm && (
-          <div className="inline-form">
-            <h3>Create a new group</h3>
-            <form onSubmit={handleCreateGroup} className="flex items-center gap-4 mt-4">
+          <div className="card mb-4" style={{ backgroundColor: '#fff' }}>
+            <h3 style={{ marginBottom: '8px' }}>Create a new group</h3>
+            <p className="text-muted text-sm mb-4">Split expenses with friends or housemates.</p>
+            <form onSubmit={handleCreateGroup} className="flex gap-2">
               <input 
                 type="text" 
                 className="form-control" 
-                placeholder="E.g., Goa Trip" 
+                placeholder="E.g., Goa Trip 2024" 
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
-                style={{ flex: 1, marginBottom: 0 }}
               />
               <button type="submit" className="btn btn-primary" disabled={loading}>
                 {loading ? 'Creating...' : 'Create'}
@@ -81,18 +79,19 @@ const DashboardPage = () => {
         )}
 
         {groups.length === 0 ? (
-          <div className="card text-center" style={{ padding: '3rem' }}>
-            <p className="text-muted" style={{ fontSize: '1.2rem' }}>No groups yet. Create your first group!</p>
+          <div className="empty-state">
+            <div className="empty-emoji">🏠</div>
+            <p className="empty-text font-semibold">No groups yet. Create your first group!</p>
           </div>
         ) : (
-          <div className="grid">
+          <div className="dashboard-grid">
             {groups.map(g => (
               <GroupCard key={g.id} group={g} />
             ))}
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 };
 

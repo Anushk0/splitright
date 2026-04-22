@@ -26,7 +26,7 @@ const RegisterPage = () => {
       
       // Auto-login to get JWT token
       const loginResponse = await loginUser(email, password);
-      const token = loginResponse.data;
+      const token = loginResponse.data.token;
       
       localStorage.setItem('splitright_token', token);
       

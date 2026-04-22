@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import Navbar from '../components/Navbar';
 import ExpenseCard from '../components/ExpenseCard';
 import SettlementCard from '../components/SettlementCard';
-import LoadingSpinner from '../components/LoadingSpinner';
+import LoadingSkeleton from '../components/LoadingSkeleton';
+import { useWebSocket } from '../hooks/useWebSocket';
 import { 
   getGroup, 
   addMember, 
@@ -16,7 +18,10 @@ import {
 
 const GroupDetailPage = () => {
   const { groupId } = useParams();
+  const currentUserId = parseInt(localStorage.getItem('splitright_user') ? JSON.parse(localStorage.getItem('splitright_user')).id : '0');
+  
   const [activeTab, setActiveTab] = useState('expenses');
+  const [settlementView, setSettlementView] = useState('simplified');
   
   // Data States
   const [group, setGroup] = useState(null);
@@ -28,24 +33,28 @@ const GroupDetailPage = () => {
   
   // Form States
   const [newMemberId, setNewMemberId] = useState('');
-  const [memberError, setMemberError] = useState('');
-  const [memberSuccess, setMemberSuccess] = useState('');
-  
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
-  const [expPaidBy, setExpPaidBy] = useState('');
+  const [expPaidBy, setExpPaidBy] = useState(currentUserId || '');
   const [expSplitChecked, setExpSplitChecked] = useState({});
-  
-  const [expenseError, setExpenseError] = useState('');
   const [expenseLoading, setExpenseLoading] = useState(false);
 
-  useEffect(() => {
-    loadData();
-  }, [groupId]);
+  // Compute Balances
+  const balances = useMemo(() => {
+    let owed = 0;
+    let owe = 0;
+    settlements.forEach(s => {
+      if (s.status === 'PENDING') {
+        if (s.toUser === currentUserId) owed += Number(s.amount);
+        if (s.fromUser === currentUserId) owe += Number(s.amount);
+      }
+    });
+    return { owed, owe, net: owed - owe };
+  }, [settlements, currentUserId]);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [groupRes, expRes, setRes, histRes, membersRes] = await Promise.all([
         getGroup(groupId),
@@ -56,233 +65,163 @@ const GroupDetailPage = () => {
       ]);
 
       const groupData = groupRes.data;
-      groupData.members = membersRes.data; // Attach fetched members to group data
+      groupData.members = membersRes.data;
       setGroup(groupData);
 
-      // Build map for easy name lookup
       const mMap = {};
       const initialSplits = {};
-      
       if (groupData.members) {
         groupData.members.forEach(m => {
           mMap[m.id] = m;
-          initialSplits[m.id] = true; // All checked default
+          initialSplits[m.id] = true;
         });
       }
       setMembersMap(mMap);
       setExpSplitChecked(initialSplits);
       
-      // Auto-select first person as paidBy if not set
-      if (!expPaidBy && groupData.members && groupData.members.length > 0) {
+      if (!expPaidBy && groupData.members?.length > 0) {
         setExpPaidBy(groupData.members[0].id);
       }
 
       setExpenses(expRes.data || []);
       setSettlements(setRes.data || []);
       setPaidSettlements(histRes.data || []);
-      
-      // Update local storage so dashboard knows about this group and its latest members
-      const savedGroups = localStorage.getItem('splitright_groups');
-      if (savedGroups) {
-        let parsedGroups = JSON.parse(savedGroups);
-        const index = parsedGroups.findIndex(g => g.id === parseInt(groupId));
-        if (index >= 0) {
-          parsedGroups[index] = groupData;
-          localStorage.setItem('splitright_groups', JSON.stringify(parsedGroups));
-        }
-      }
-
     } catch (err) {
-      console.error(err);
+      toast.error('Failed to load data');
     } finally {
       setLoading(false);
     }
-  };
+  }, [groupId, expPaidBy]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Real-time synchronization
+  const { isConnected } = useWebSocket(groupId, () => {
+    loadData(true); // Silent reload on REFRESH signal
+  });
 
   const handleAddMember = async (e) => {
     e.preventDefault();
-    setMemberError('');
-    setMemberSuccess('');
-    
     if (!newMemberId) return;
-
     try {
       await addMember(groupId, newMemberId);
-      setMemberSuccess('Member added successfully!');
+      toast.success('Member added 👋');
       setNewMemberId('');
-      loadData(); // reload group data
+      loadData(true);
     } catch (err) {
-      setMemberError('Failed to add member. Check ID.');
+      toast.error('Failed to add member');
     }
   };
 
   const handleAddExpense = async (e) => {
     e.preventDefault();
-    setExpenseError('');
-    
-    if (!expDesc || !expAmount || !expPaidBy) {
-      setExpenseError('Please fill all fields');
-      return;
-    }
-
-    const amountNum = parseFloat(expAmount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      setExpenseError('Amount must be a valid number greater than 0');
-      return;
-    }
-
-    const selectedMembers = Object.keys(expSplitChecked)
-      .filter(id => expSplitChecked[id])
-      .map(id => parseInt(id));
-
-    if (selectedMembers.length === 0) {
-      setExpenseError('Select at least one member to split with');
-      return;
-    }
+    if (!expDesc || !expAmount) return toast.error('Check your fields!');
+    const selectedMembers = Object.keys(expSplitChecked).filter(id => expSplitChecked[id]).map(id => parseInt(id));
+    if (selectedMembers.length === 0) return toast.error('Select members');
 
     setExpenseLoading(true);
     try {
-      await addExpense(
-        parseInt(groupId), 
-        parseInt(expPaidBy), 
-        amountNum, 
-        expDesc, 
-        selectedMembers
-      );
-      
-      // Reset form & reload data to recalculate settlements and fetch new expense string
+      await addExpense(parseInt(groupId), parseInt(expPaidBy), parseFloat(expAmount), expDesc, selectedMembers);
+      toast.success('Expense added! 💸');
       setExpDesc('');
       setExpAmount('');
       setShowExpenseForm(false);
-      loadData();
+      loadData(true);
     } catch (err) {
-      console.error(err);
-      setExpenseError('Failed to add expense');
+      toast.error('Failed to save expense');
     } finally {
       setExpenseLoading(false);
     }
   };
 
-  if (loading && !group) return <><Navbar showBack /><LoadingSpinner /></>;
-  if (!group) return <><Navbar showBack /><div className="container">Group not found</div></>;
+  if (loading && !group) return <div className="page-wrapper"><Navbar showBack /><div className="container"><LoadingSkeleton count={5} /></div></div>;
+  if (!group) return <div className="page-wrapper"><Navbar showBack /><div className="container text-center mt-4">Group not found</div></div>;
 
   return (
-    <>
-      <Navbar showBack />
+    <div className="page-wrapper">
+      <Navbar showBack title={group.name} />
+      
       <div className="container">
-        <h2 className="mb-4">{group.name}</h2>
-        
+        {/* Balance Bar */}
+        <div className="balance-bar">
+          <div className="balance-col">
+            <span className="balance-label">You get</span>
+            <span className="balance-amt text-success">₹{balances.owed.toFixed(2)}</span>
+          </div>
+          <div className="balance-col">
+            <span className="balance-label">You owe</span>
+            <span className="balance-amt text-danger">₹{balances.owe.toFixed(2)}</span>
+          </div>
+          <div className="balance-col">
+            <div className="flex items-center justify-center gap-2 mb-1">
+              <span className="balance-label">Net</span>
+              {isConnected && <div className="live-badge">Live</div>}
+            </div>
+            <span className={`balance-amt ${balances.net > 0 ? 'text-success' : balances.net < 0 ? 'text-danger' : ''}`}>
+              ₹{Math.abs(balances.net).toFixed(2)}
+            </span>
+          </div>
+        </div>
+
+        {/* Tabs */}
         <div className="tabs">
-          <div 
-            className={`tab ${activeTab === 'expenses' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('expenses')}
-          >
-            Expenses
-          </div>
-          <div 
-            className={`tab ${activeTab === 'settlements' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('settlements')}
-          >
-            Settlements
-          </div>
-          <div 
-            className={`tab ${activeTab === 'members' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('members')}
-          >
-            Members ({group.members ? group.members.length : 0})
-          </div>
+          <div className={`tab ${activeTab === 'expenses' ? 'active' : ''}`} onClick={() => setActiveTab('expenses')}>Expenses</div>
+          <div className={`tab ${activeTab === 'settlements' ? 'active' : ''}`} onClick={() => setActiveTab('settlements')}>Settlements</div>
+          <div className={`tab ${activeTab === 'members' ? 'active' : ''}`} onClick={() => setActiveTab('members')}>Members</div>
         </div>
 
         {/* EXPENSES TAB */}
         {activeTab === 'expenses' && (
           <div>
             <div className="flex justify-between items-center mb-4">
-              <h3>Group Expenses</h3>
-              <button 
-                className="btn btn-primary"
-                onClick={() => setShowExpenseForm(!showExpenseForm)}
-              >
-                {showExpenseForm ? 'Cancel' : 'Add Expense'}
+              <h3 style={{ margin: 0 }}>Timeline</h3>
+              <button className="btn btn-primary btn-sm" onClick={() => setShowExpenseForm(!showExpenseForm)}>
+                {showExpenseForm ? 'Cancel' : '+ Add Expense'}
               </button>
             </div>
 
             {showExpenseForm && (
-              <div className="inline-form">
-                <h3>Add a new expense</h3>
-                {expenseError && <div className="text-danger mb-4">{expenseError}</div>}
-                
+              <div className="card mb-4" style={{ backgroundColor: '#fff' }}>
                 <form onSubmit={handleAddExpense}>
-                  <div className="form-group">
-                    <label>Description</label>
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      value={expDesc}
-                      onChange={e => setExpDesc(e.target.value)}
-                      placeholder="e.g. Dinner"
-                    />
+                  <div className="flex gap-4">
+                    <div className="form-group" style={{ flex: 2 }}>
+                      <label>Description</label>
+                      <input type="text" className="form-control" value={expDesc} onChange={e => setExpDesc(e.target.value)} placeholder="e.g. Dinner" />
+                    </div>
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label>Amount (₹)</label>
+                      <input type="number" step="0.01" className="form-control" value={expAmount} onChange={e => setExpAmount(e.target.value)} placeholder="0.00" />
+                    </div>
                   </div>
-                  
                   <div className="form-group">
-                    <label>Amount (₹)</label>
-                    <input 
-                      type="number" 
-                      step="0.01"
-                      className="form-control" 
-                      value={expAmount}
-                      onChange={e => setExpAmount(e.target.value)}
-                      placeholder="0.00"
-                    />
-                  </div>
-                  
-                  <div className="form-group">
-                    <label>Paid By</label>
-                    <select 
-                      className="form-control"
-                      value={expPaidBy}
-                      onChange={e => setExpPaidBy(e.target.value)}
-                    >
-                      {group.members && group.members.map(m => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  
-                  <div className="form-group">
-                    <label>Split among</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
-                      {group.members && group.members.map(m => (
-                        <label key={m.id} style={{ display: 'flex', alignItems: 'center', fontWeight: 'normal' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={expSplitChecked[m.id] || false}
-                            onChange={(e) => setExpSplitChecked({
-                              ...expSplitChecked,
-                              [m.id]: e.target.checked
-                            })}
-                            style={{ marginRight: '8px' }}
-                          />
+                    <label>Splitting with</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '8px' }}>
+                      {group.members?.map(m => (
+                        <label key={m.id} className="flex items-center gap-2" style={{ fontSize: '13px', cursor: 'pointer' }}>
+                          <input type="checkbox" checked={expSplitChecked[m.id] || false} onChange={e => setExpSplitChecked({...expSplitChecked, [m.id]: e.target.checked})} />
                           {m.name}
                         </label>
                       ))}
                     </div>
                   </div>
-                  
-                  <button type="submit" className="btn btn-primary" disabled={expenseLoading}>
-                    {expenseLoading ? 'Saving...' : 'Submit Expense'}
+                  <button type="submit" className="btn btn-primary w-full mt-4" disabled={expenseLoading}>
+                    {expenseLoading ? 'Saving...' : 'Add Expense'}
                   </button>
                 </form>
               </div>
             )}
 
             {expenses.length === 0 ? (
-              <div className="card text-center" style={{ padding: '3rem' }}>
-                <p className="text-muted">No expenses yet</p>
+              <div className="empty-state">
+                <div className="empty-emoji">💸</div>
+                <p className="empty-text">No expenses yet. Add the first one!</p>
               </div>
             ) : (
-              <div>
+              <div className="expense-list">
                 {expenses.map(exp => (
-                  <ExpenseCard key={exp.id} expense={exp} membersMap={membersMap} />
+                  <ExpenseCard key={exp.id} expense={exp} membersMap={membersMap} onDelete={() => loadData(true)} />
                 ))}
               </div>
             )}
@@ -292,44 +231,35 @@ const GroupDetailPage = () => {
         {/* SETTLEMENTS TAB */}
         {activeTab === 'settlements' && (
           <div>
-            <h3 className="mb-4">Who owes whom</h3>
-            
-            {settlements.length === 0 ? (
-              <div className="card text-center" style={{ padding: '3rem' }}>
-                <p style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--primary)' }}>
-                  All settled up! 🎉
-                </p>
+            <h3 className="mb-4">Balances</h3>
+            {settlements.filter(s => s.status === 'PENDING').length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-emoji">🎉</div>
+                <p className="empty-text" style={{ color: 'var(--primary)', fontWeight: 600 }}>All settled up!</p>
               </div>
             ) : (
-              <div>
-                {settlements.map(settlement => (
-                  <SettlementCard 
-                    key={settlement.id} 
-                    settlement={settlement} 
-                    membersMap={membersMap}
-                    onSettled={() => loadData()}
-                  />
+              <div className="settlement-list">
+                {settlements.filter(s => s.status === 'PENDING').map(s => (
+                  <SettlementCard key={s.id} settlement={s} membersMap={membersMap} onSettled={() => loadData(true)} />
                 ))}
               </div>
             )}
-
-            {/* SETTLEMENT HISTORY */}
             {paidSettlements.length > 0 && (
-              <div style={{ marginTop: '2.5rem' }}>
-                <h3 className="mb-4" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span>📋</span> Payment History
-                </h3>
-                <div>
-                  {paidSettlements.map(settlement => (
-                    <SettlementCard 
-                      key={settlement.id} 
-                      settlement={settlement} 
-                      membersMap={membersMap}
-                      onSettled={() => loadData()}
-                    />
-                  ))}
+              <div style={{ marginTop: '32px' }}>
+                <p className="text-muted text-sm mb-4" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>HISTORY</p>
+                <div className="settlement-list" style={{ opacity: 0.6 }}>
+                  {paidSettlements.map(s => <SettlementCard key={s.id} settlement={s} membersMap={membersMap} />) }
                 </div>
               </div>
+            )}
+            {/* RAW VIEW IN SETTLEMENTS */}
+            {settlementView === 'raw' && (
+               <div className="expense-list mt-8">
+                 <p className="text-muted text-sm mb-4" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>RAW TIMELINE</p>
+                 {expenses.map(exp => (
+                   <ExpenseCard key={exp.id} expense={exp} membersMap={membersMap} onDelete={() => loadData(true)} />
+                 ))}
+               </div>
             )}
           </div>
         )}
@@ -337,44 +267,34 @@ const GroupDetailPage = () => {
         {/* MEMBERS TAB */}
         {activeTab === 'members' && (
           <div>
-            <div className="inline-form mb-4">
-              <h4>Add Member</h4>
-              <form onSubmit={handleAddMember} className="flex gap-4 items-center mt-4">
-                <input 
-                  type="number" 
-                  className="form-control" 
-                  placeholder="Enter User ID"
-                  value={newMemberId}
-                  onChange={e => setNewMemberId(e.target.value)}
-                  style={{ marginBottom: 0, flex: 1 }}
-                />
+            <div className="card mb-4 text-center">
+              <h4 style={{ marginBottom: '12px' }}>Add by ID</h4>
+              <form onSubmit={handleAddMember} className="flex gap-2">
+                <input type="number" className="form-control" placeholder="User ID" value={newMemberId} onChange={e => setNewMemberId(e.target.value)} />
                 <button type="submit" className="btn btn-primary">Add</button>
               </form>
-              {memberError && <p className="text-danger mt-2">{memberError}</p>}
-              {memberSuccess && <p style={{ color: 'var(--primary)', marginTop: '8px' }}>{memberSuccess}</p>}
             </div>
 
             <div className="card">
-              <h4 className="mb-4">Group Members</h4>
-              <ul style={{ listStyle: 'none' }}>
-                {group.members && group.members.map(m => (
-                  <li key={m.id} className="flex items-center gap-4 mb-4" style={{ paddingBottom: '1rem', borderBottom: '1px solid var(--border-color)' }}>
-                    <div className="avatar">
-                      {m.name.charAt(0).toUpperCase()}
+              <h4 style={{ marginBottom: '16px', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>Members ({group.members?.length || 0})</h4>
+              <div className="member-list">
+                {group.members?.map(m => (
+                  <div key={m.id} className="flex items-center gap-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
+                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#f1f1f1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                      {m.name.charAt(0)}
                     </div>
                     <div>
-                      <strong>{m.name}</strong>
-                      <p className="text-muted" style={{ fontSize: '0.85rem' }}>{m.email}</p>
+                      <div style={{ fontWeight: 600, fontSize: '14px' }}>{m.name}</div>
+                      <div className="text-muted" style={{ fontSize: '12px' }}>{m.email}</div>
                     </div>
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           </div>
         )}
-
       </div>
-    </>
+    </div>
   );
 };
 
